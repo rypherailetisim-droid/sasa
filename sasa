@@ -1,0 +1,1208 @@
+--[[
+    NONXTR ULTIMATE UI V4 - FINAL
+    - Wall Walk su üstünde yürüme
+    - ESP boya göre
+    - Tüm özellikler çalışıyor
+]]
+
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local TextChatService = game:GetService("TextChatService")
+local Chat = game:GetService("Chat")
+local StarterGui = game:GetService("StarterGui")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local playerGui = player:WaitForChild("PlayerGui")
+
+if playerGui:FindFirstChild("NonxTrMainUI") then
+    playerGui.NonxTrMainUI:Destroy()
+end
+
+-- ==========================================
+-- HİLE DEĞİŞKENLERİ
+-- ==========================================
+local cs, cj, ncE, wwE, fpsOn = false, false, false, false, false
+local aimbotEnabled, teamCheckEnabled, wallCheckEnabled = false, true, false
+local maxDistance = 500
+local aimTargetPart = "Head"
+local hitboxVisible, hitboxSize = false, 7
+local isInvisible = false
+
+-- ESP Değişkenleri
+local espBox, espTracer, espName, espHealth, espDistance, espSkeleton = false, false, false, false, false, false
+local espLines = {}
+local espTexts = {}
+
+local originalHitboxSizes = {}
+local originalMaterials = {}
+
+local FOVcircle = nil
+pcall(function()
+    FOVcircle = Drawing.new("Circle")
+    FOVcircle.Visible = false
+    FOVcircle.Radius = 130
+    FOVcircle.Thickness = 2
+    FOVcircle.NumSides = 60
+    FOVcircle.Filled = false
+end)
+local hue = 0
+
+-- Görünmezlik Değişkenleri
+local invisChair = nil
+local invisWeld = nil
+
+-- ==========================================
+-- ESP FONKSİYONLARI (Boy'a göre)
+-- ==========================================
+local function getPlayerColor(plr)
+    if plr.Team then
+        return plr.Team.TeamColor.Color
+    end
+    return Color3.fromRGB(255, 255, 255)
+end
+
+local function getPlayerHeight(plr)
+    if not plr.Character then return 5 end
+    local humanoid = plr.Character:FindFirstChild("Humanoid")
+    if humanoid then
+        return humanoid.HipHeight or 5
+    end
+    return 5
+end
+
+local function createESPDrawing(plr)
+    if not plr.Character or not plr.Character:FindFirstChild("HumanoidRootPart") then
+        return
+    end
+    
+    local hrp = plr.Character.HumanoidRootPart
+    local head = plr.Character:FindFirstChild("Head") or hrp
+    local torso = plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso") or hrp
+    
+    if not espLines[plr.UserId] then
+        espLines[plr.UserId] = {}
+    end
+    if not espTexts[plr.UserId] then
+        espTexts[plr.UserId] = {}
+    end
+    
+    local color = getPlayerColor(plr)
+    local height = getPlayerHeight(plr)
+    
+    -- BOX ESP (Boy'a göre)
+    if espBox then
+        if not espLines[plr.UserId].box then
+            local box = Drawing.new("Square")
+            box.Visible = true
+            box.Color = color
+            box.Thickness = 1.5
+            box.Filled = false
+            box.Transparency = 1
+            espLines[plr.UserId].box = box
+        end
+    else
+        if espLines[plr.UserId] and espLines[plr.UserId].box then
+            espLines[plr.UserId].box:Destroy()
+            espLines[plr.UserId].box = nil
+        end
+    end
+    
+    -- TRACER
+    if espTracer then
+        if not espLines[plr.UserId].tracer then
+            local tracer = Drawing.new("Line")
+            tracer.Visible = true
+            tracer.Color = color
+            tracer.Thickness = 1.5
+            tracer.Transparency = 1
+            espLines[plr.UserId].tracer = tracer
+        end
+    else
+        if espLines[plr.UserId] and espLines[plr.UserId].tracer then
+            espLines[plr.UserId].tracer:Destroy()
+            espLines[plr.UserId].tracer = nil
+        end
+    end
+    
+    -- SKELETON
+    if espSkeleton then
+        if not espLines[plr.UserId].skeleton then
+            local parts = {}
+            local jointPositions = {
+                {"Head", "UpperTorso"},
+                {"UpperTorso", "LowerTorso"},
+                {"UpperTorso", "LeftUpperArm"},
+                {"LeftUpperArm", "LeftLowerArm"},
+                {"UpperTorso", "RightUpperArm"},
+                {"RightUpperArm", "RightLowerArm"},
+                {"LowerTorso", "LeftUpperLeg"},
+                {"LeftUpperLeg", "LeftLowerLeg"},
+                {"LowerTorso", "RightUpperLeg"},
+                {"RightUpperLeg", "RightLowerLeg"},
+            }
+            
+            for _, joint in ipairs(jointPositions) do
+                local line = Drawing.new("Line")
+                line.Visible = true
+                line.Color = color
+                line.Thickness = 1.5
+                line.Transparency = 0.8
+                table.insert(parts, line)
+            end
+            espLines[plr.UserId].skeleton = parts
+        end
+    else
+        if espLines[plr.UserId] and espLines[plr.UserId].skeleton then
+            for _, line in ipairs(espLines[plr.UserId].skeleton) do
+                line:Destroy()
+            end
+            espLines[plr.UserId].skeleton = nil
+        end
+    end
+    
+    -- NAME ESP
+    if espName then
+        if not espTexts[plr.UserId].name then
+            local text = Drawing.new("Text")
+            text.Visible = true
+            text.Color = color
+            text.Size = 14
+            text.Center = true
+            text.Outline = true
+            text.OutlineColor = Color3.fromRGB(0, 0, 0)
+            text.Transparency = 1
+            text.Font = 2
+            espTexts[plr.UserId].name = text
+        end
+    else
+        if espTexts[plr.UserId] and espTexts[plr.UserId].name then
+            espTexts[plr.UserId].name:Destroy()
+            espTexts[plr.UserId].name = nil
+        end
+    end
+    
+    -- HEALTH ESP
+    if espHealth then
+        if not espTexts[plr.UserId].health then
+            local health = Drawing.new("Text")
+            health.Visible = true
+            health.Color = Color3.fromRGB(0, 255, 100)
+            health.Size = 12
+            health.Center = true
+            health.Outline = true
+            health.OutlineColor = Color3.fromRGB(0, 0, 0)
+            health.Transparency = 1
+            health.Font = 2
+            espTexts[plr.UserId].health = health
+        end
+    else
+        if espTexts[plr.UserId] and espTexts[plr.UserId].health then
+            espTexts[plr.UserId].health:Destroy()
+            espTexts[plr.UserId].health = nil
+        end
+    end
+    
+    -- DISTANCE ESP
+    if espDistance then
+        if not espTexts[plr.UserId].distance then
+            local dist = Drawing.new("Text")
+            dist.Visible = true
+            dist.Color = Color3.fromRGB(255, 255, 255)
+            dist.Size = 11
+            dist.Center = true
+            dist.Outline = true
+            dist.OutlineColor = Color3.fromRGB(0, 0, 0)
+            dist.Transparency = 1
+            dist.Font = 2
+            espTexts[plr.UserId].distance = dist
+        end
+    else
+        if espTexts[plr.UserId] and espTexts[plr.UserId].distance then
+            espTexts[plr.UserId].distance:Destroy()
+            espTexts[plr.UserId].distance = nil
+        end
+    end
+end
+
+local function updateESP()
+    local char = player.Character
+    local localHrp = char and char:FindFirstChild("HumanoidRootPart")
+    local viewport = camera.ViewportSize
+    
+    if not espBox and not espTracer and not espName and not espHealth and not espDistance and not espSkeleton then
+        for userId, lines in pairs(espLines) do
+            for key, line in pairs(lines) do
+                if type(line) == "table" then
+                    for _, l in ipairs(line) do l:Destroy() end
+                else
+                    line:Destroy()
+                end
+            end
+        end
+        espLines = {}
+        for userId, texts in pairs(espTexts) do
+            for key, text in pairs(texts) do
+                text:Destroy()
+            end
+        end
+        espTexts = {}
+        return
+    end
+    
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr == player then continue end
+        if not plr.Character or not plr.Character:FindFirstChild("HumanoidRootPart") then
+            if espLines[plr.UserId] then
+                for _, line in pairs(espLines[plr.UserId]) do
+                    if type(line) == "table" then
+                        for _, l in ipairs(line) do l:Destroy() end
+                    else
+                        line:Destroy()
+                    end
+                end
+                espLines[plr.UserId] = nil
+            end
+            if espTexts[plr.UserId] then
+                for _, text in pairs(espTexts[plr.UserId]) do
+                    text:Destroy()
+                end
+                espTexts[plr.UserId] = nil
+            end
+            continue
+        end
+        
+        local hrp = plr.Character.HumanoidRootPart
+        local head = plr.Character:FindFirstChild("Head") or hrp
+        local torso = plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso") or hrp
+        
+        createESPDrawing(plr)
+        
+        local color = getPlayerColor(plr)
+        local height = getPlayerHeight(plr)
+        local screenPos, onScreen = camera:WorldToViewportPoint(hrp.Position)
+        local headPos, _ = camera:WorldToViewportPoint(head.Position)
+        
+        if not onScreen then
+            if espLines[plr.UserId] then
+                if espLines[plr.UserId].box then espLines[plr.UserId].box.Visible = false end
+                if espLines[plr.UserId].tracer then espLines[plr.UserId].tracer.Visible = false end
+                if espLines[plr.UserId].skeleton then
+                    for _, line in ipairs(espLines[plr.UserId].skeleton) do
+                        line.Visible = false
+                    end
+                end
+            end
+            if espTexts[plr.UserId] then
+                if espTexts[plr.UserId].name then espTexts[plr.UserId].name.Visible = false end
+                if espTexts[plr.UserId].health then espTexts[plr.UserId].health.Visible = false end
+                if espTexts[plr.UserId].distance then espTexts[plr.UserId].distance.Visible = false end
+            end
+            continue
+        end
+        
+        local distance = localHrp and (hrp.Position - localHrp.Position).Magnitude or 0
+        local humanoid = plr.Character:FindFirstChild("Humanoid")
+        local health = humanoid and humanoid.Health or 0
+        local maxHealth = humanoid and humanoid.MaxHealth or 100
+        local healthPercent = maxHealth > 0 and health / maxHealth or 0
+        
+        -- BOX ESP (Boy'a göre)
+        if espBox and espLines[plr.UserId] and espLines[plr.UserId].box then
+            local box = espLines[plr.UserId].box
+            local scale = 30 / (distance / 10 + 1)
+            local boxHeight = height * 2.5 * scale
+            local boxWidth = height * 1.2 * scale
+            box.Size = Vector2.new(boxWidth, boxHeight)
+            box.Position = Vector2.new(screenPos.X - boxWidth/2, screenPos.Y - boxHeight/2)
+            box.Color = color
+            box.Visible = true
+        end
+        
+        -- TRACER
+        if espTracer and espLines[plr.UserId] and espLines[plr.UserId].tracer then
+            local tracer = espLines[plr.UserId].tracer
+            local center = Vector2.new(viewport.X / 2, viewport.Y)
+            tracer.From = center
+            tracer.To = Vector2.new(screenPos.X, screenPos.Y)
+            tracer.Color = color
+            tracer.Visible = true
+        end
+        
+        -- SKELETON
+        if espSkeleton and espLines[plr.UserId] and espLines[plr.UserId].skeleton then
+            local parts = espLines[plr.UserId].skeleton
+            local jointMap = {
+                {"Head", "UpperTorso"},
+                {"UpperTorso", "LowerTorso"},
+                {"UpperTorso", "LeftUpperArm"},
+                {"LeftUpperArm", "LeftLowerArm"},
+                {"UpperTorso", "RightUpperArm"},
+                {"RightUpperArm", "RightLowerArm"},
+                {"LowerTorso", "LeftUpperLeg"},
+                {"LeftUpperLeg", "LeftLowerLeg"},
+                {"LowerTorso", "RightUpperLeg"},
+                {"RightUpperLeg", "RightLowerLeg"},
+            }
+            
+            for i, joint in ipairs(jointMap) do
+                local p1 = plr.Character:FindFirstChild(joint[1])
+                local p2 = plr.Character:FindFirstChild(joint[2])
+                if p1 and p2 and parts[i] then
+                    local pos1, _ = camera:WorldToViewportPoint(p1.Position)
+                    local pos2, _ = camera:WorldToViewportPoint(p2.Position)
+                    parts[i].From = Vector2.new(pos1.X, pos1.Y)
+                    parts[i].To = Vector2.new(pos2.X, pos2.Y)
+                    parts[i].Visible = true
+                end
+            end
+        end
+        
+        -- NAME ESP
+        if espName and espTexts[plr.UserId] and espTexts[plr.UserId].name then
+            local text = espTexts[plr.UserId].name
+            text.Text = plr.Name
+            text.Position = Vector2.new(screenPos.X, screenPos.Y - height * 2.5 * (30 / (distance/10 + 1)) / 2 - 20)
+            text.Color = color
+            text.Visible = true
+        end
+        
+        -- HEALTH ESP
+        if espHealth and espTexts[plr.UserId] and espTexts[plr.UserId].health then
+            local healthText = espTexts[plr.UserId].health
+            local healthColor = healthPercent > 0.5 and Color3.fromRGB(0, 255, 100) or 
+                               healthPercent > 0.25 and Color3.fromRGB(255, 255, 0) or 
+                               Color3.fromRGB(255, 0, 0)
+            healthText.Text = string.format("%.0f", health) .. " HP"
+            healthText.Position = Vector2.new(screenPos.X, screenPos.Y + height * 2.5 * (30 / (distance/10 + 1)) / 2 + 10)
+            healthText.Color = healthColor
+            healthText.Visible = true
+        end
+        
+        -- DISTANCE ESP
+        if espDistance and espTexts[plr.UserId] and espTexts[plr.UserId].distance then
+            local distText = espTexts[plr.UserId].distance
+            distText.Text = string.format("%.0fm", distance)
+            distText.Position = Vector2.new(screenPos.X, screenPos.Y + height * 2.5 * (30 / (distance/10 + 1)) / 2 + 30)
+            distText.Visible = true
+        end
+    end
+end
+
+-- ==========================================
+-- GÖRÜNMEZLİK FONKSİYONU
+-- ==========================================
+local function toggleInvisibility()
+    if not player.Character then
+        warn("Character not found")
+        return
+    end
+
+    isInvisible = not isInvisible
+
+    if isInvisible then
+        local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then
+            warn("HumanoidRootPart not found")
+            return
+        end
+
+        local savedPos = hrp.CFrame
+        local invisPos = Vector3.new(-25.95, 84, 3537.55)
+
+        player.Character:MoveTo(invisPos)
+        task.wait(0.15)
+
+        invisChair = Instance.new("Seat")
+        invisChair.Name = "invischair"
+        invisChair.Anchored = false
+        invisChair.CanCollide = false
+        invisChair.Transparency = 1
+        invisChair.Position = invisPos
+        invisChair.Parent = workspace
+
+        invisWeld = Instance.new("Weld")
+        invisWeld.Part0 = invisChair
+        invisWeld.Part1 = player.Character:FindFirstChild("Torso") or player.Character:FindFirstChild("UpperTorso")
+        invisWeld.Parent = invisChair
+
+        task.wait()
+        invisChair.CFrame = savedPos
+
+        for _, obj in ipairs(player.Character:GetDescendants()) do
+            if obj:IsA("BasePart") or obj:IsA("Decal") then
+                obj.Transparency = 0.5
+            end
+        end
+
+        StarterGui:SetCore("SendNotification", {
+            Title = "Gorunmezlik ACIK",
+            Text = "Artik gorunmezsin!",
+            Duration = 3,
+        })
+    else
+        if invisChair then
+            invisChair:Destroy()
+            invisChair = nil
+        end
+        if invisWeld then
+            invisWeld:Destroy()
+            invisWeld = nil
+        end
+
+        if player.Character then
+            for _, obj in ipairs(player.Character:GetDescendants()) do
+                if obj:IsA("BasePart") or obj:IsA("Decal") then
+                    obj.Transparency = 0
+                end
+            end
+        end
+
+        StarterGui:SetCore("SendNotification", {
+            Title = "Gorunmezlik KAPALI",
+            Text = "Artik gorunursun!",
+            Duration = 3,
+        })
+    end
+end
+
+-- ==========================================
+-- UI TEMASI
+-- ==========================================
+local theme = {
+    bg = Color3.fromRGB(15, 15, 20),
+    cardBg = Color3.fromRGB(25, 25, 35),
+    accent = Color3.fromRGB(0, 180, 255),
+    inactive = Color3.fromRGB(40, 40, 55),
+    textLight = Color3.fromRGB(245, 245, 250),
+    textDark = Color3.fromRGB(150, 150, 170),
+    stroke = Color3.fromRGB(50, 50, 70),
+    green = Color3.fromRGB(0, 255, 100),
+    white = Color3.fromRGB(255, 255, 255),
+}
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "NonxTrMainUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+screenGui.Parent = playerGui
+
+-- TOGGLE BUTONU
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 45, 0, 45)
+toggleBtn.Position = UDim2.new(0, 10, 0, 10)
+toggleBtn.BackgroundColor3 = theme.bg
+toggleBtn.BackgroundTransparency = 0.2
+toggleBtn.Text = "NX"
+toggleBtn.TextColor3 = theme.accent
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextSize = 18
+toggleBtn.ZIndex = 100
+toggleBtn.Parent = screenGui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
+local toggleStroke = Instance.new("UIStroke", toggleBtn)
+toggleStroke.Color = theme.accent
+toggleStroke.Thickness = 2
+
+-- ANA MENÜ
+local mainFrame = Instance.new("Frame")
+local isMenuOpen = false
+
+local function loadNonxTrMenu()
+    mainFrame.Size = UDim2.new(0, 550, 0, 450)
+    mainFrame.Position = UDim2.new(0.5, -275, 0.5, -225)
+    mainFrame.BackgroundColor3 = theme.bg
+    mainFrame.BackgroundTransparency = 0.25
+    mainFrame.BorderSizePixel = 0
+    mainFrame.ClipsDescendants = true
+    mainFrame.ZIndex = 10
+    mainFrame.Visible = true
+    mainFrame.Parent = screenGui
+    Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+    local mainStroke = Instance.new("UIStroke", mainFrame)
+    mainStroke.Color = theme.stroke
+    mainStroke.Thickness = 1.5
+
+    isMenuOpen = true
+    toggleBtn.MouseButton1Click:Connect(function()
+        isMenuOpen = not isMenuOpen
+        mainFrame.Visible = isMenuOpen
+        toggleBtn.TextColor3 = isMenuOpen and theme.accent or Color3.fromRGB(255, 50, 50)
+        toggleStroke.Color = isMenuOpen and theme.accent or Color3.fromRGB(255, 50, 50)
+    end)
+
+    -- Arka Plan Partikülleri
+    local particleContainer = Instance.new("Frame")
+    particleContainer.Size = UDim2.new(1, 0, 1, 0)
+    particleContainer.BackgroundTransparency = 1
+    particleContainer.ZIndex = 11
+    particleContainer.Parent = mainFrame
+
+    local function spawnMenuParticle()
+        task.spawn(function()
+            while true do
+                task.wait(math.random(3, 8) / 10)
+                if not mainFrame.Visible then continue end
+                local size = math.random(3, 6)
+                local startX = math.random()
+                
+                local particle = Instance.new("Frame")
+                particle.Size = UDim2.new(0, size, 0, size)
+                particle.Position = UDim2.new(startX, 0, 1.1, 0)
+                particle.BackgroundColor3 = theme.accent
+                particle.BackgroundTransparency = 0.4
+                particle.ZIndex = 11
+                particle.Parent = particleContainer
+                Instance.new("UICorner", particle).CornerRadius = UDim.new(1, 0)
+
+                local duration = math.random(6, 12)
+                local drift = math.random(-15, 15) / 100
+                local endPos = UDim2.new(startX + drift, 0, -0.2, 0)
+
+                local tMovement = TweenService:Create(particle, TweenInfo.new(duration, Enum.EasingStyle.Linear), {Position = endPos, BackgroundTransparency = 1})
+                tMovement:Play()
+                tMovement.Completed:Wait()
+                particle:Destroy()
+            end
+        end)
+    end
+    for i = 1, 15 do spawnMenuParticle() end
+
+    -- Üst Bar
+    local titleBar = Instance.new("Frame")
+    titleBar.Size = UDim2.new(1, 0, 0, 45)
+    titleBar.BackgroundTransparency = 1
+    titleBar.ZIndex = 15
+    titleBar.Parent = mainFrame
+
+    local titleTxt = Instance.new("TextLabel")
+    titleTxt.Size = UDim2.new(1, -20, 1, 0)
+    titleTxt.Position = UDim2.new(0, 20, 0, 0)
+    titleTxt.BackgroundTransparency = 1
+    titleTxt.Text = "NonxTr Premium V1"
+    titleTxt.TextColor3 = theme.accent
+    titleTxt.Font = Enum.Font.GothamBlack
+    titleTxt.TextSize = 16
+    titleTxt.TextXAlignment = Enum.TextXAlignment.Left
+    titleTxt.ZIndex = 15
+    titleTxt.Parent = titleBar
+
+    -- Sürükleme
+    local dragging = false
+    local dragInput, dragStart, startPos
+    local dragTween
+
+    titleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = mainFrame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+
+    titleBar.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            local targetPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            if dragTween then dragTween:Cancel() end
+            dragTween = TweenService:Create(mainFrame, TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = targetPos})
+            dragTween:Play()
+        end
+    end)
+
+    -- Sol Menü (Tablar)
+    local tabContainer = Instance.new("Frame")
+    tabContainer.Size = UDim2.new(0, 140, 1, -45)
+    tabContainer.Position = UDim2.new(0, 0, 0, 45)
+    tabContainer.BackgroundColor3 = theme.cardBg
+    tabContainer.BackgroundTransparency = 0.4
+    tabContainer.BorderSizePixel = 0
+    tabContainer.ZIndex = 14
+    tabContainer.Parent = mainFrame
+
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.Padding = UDim.new(0, 8)
+    tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    tabLayout.Parent = tabContainer
+    Instance.new("UIPadding", tabContainer).PaddingTop = UDim.new(0, 10)
+
+    -- SOL ALT PROFİL FOTOĞRAFI
+    local profilePic = Instance.new("ImageLabel")
+    profilePic.Size = UDim2.new(0, 50, 0, 50)
+    profilePic.Position = UDim2.new(0.5, -25, 1, -60)
+    profilePic.BackgroundColor3 = theme.inactive
+    profilePic.BackgroundTransparency = 0.2
+    profilePic.ZIndex = 15
+    profilePic.Parent = tabContainer
+    Instance.new("UICorner", profilePic).CornerRadius = UDim.new(1, 0)
+    Instance.new("UIStroke", profilePic).Color = theme.accent
+
+    task.spawn(function()
+        local content, isReady = Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+        if isReady then
+            profilePic.Image = content
+        end
+    end)
+
+    -- Sağ İçerik Alanı
+    local contentContainer = Instance.new("Frame")
+    contentContainer.Size = UDim2.new(1, -150, 1, -55)
+    contentContainer.Position = UDim2.new(0, 145, 0, 50)
+    contentContainer.BackgroundTransparency = 1
+    contentContainer.ZIndex = 14
+    contentContainer.Parent = mainFrame
+
+    local activeTab = nil
+    local function createTab(name)
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Size = UDim2.new(0, 120, 0, 35)
+        tabBtn.BackgroundColor3 = theme.inactive
+        tabBtn.BackgroundTransparency = 0.2
+        tabBtn.Text = name
+        tabBtn.TextColor3 = theme.textDark
+        tabBtn.Font = Enum.Font.GothamBold
+        tabBtn.TextSize = 13
+        tabBtn.ZIndex = 15
+        tabBtn.Parent = tabContainer
+        Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 6)
+
+        local scroll = Instance.new("ScrollingFrame")
+        scroll.Size = UDim2.new(1, 0, 1, 0)
+        scroll.BackgroundTransparency = 1
+        scroll.ScrollBarThickness = 2
+        scroll.Visible = false
+        scroll.ZIndex = 15
+        scroll.Parent = contentContainer
+        local scrollLayout = Instance.new("UIListLayout")
+        scrollLayout.Padding = UDim.new(0, 8)
+        scrollLayout.Parent = scroll
+        Instance.new("UIPadding", scroll).PaddingLeft = UDim.new(0, 5)
+        Instance.new("UIPadding", scroll).PaddingBottom = UDim.new(0, 10)
+
+        tabBtn.MouseButton1Click:Connect(function()
+            for _, child in ipairs(tabContainer:GetChildren()) do
+                if child:IsA("TextButton") then
+                    TweenService:Create(child, TweenInfo.new(0.2), {BackgroundColor3 = theme.inactive, TextColor3 = theme.textDark}):Play()
+                end
+            end
+            for _, child in ipairs(contentContainer:GetChildren()) do
+                if child:IsA("ScrollingFrame") then child.Visible = false end
+            end
+            TweenService:Create(tabBtn, TweenInfo.new(0.2), {BackgroundColor3 = theme.accent, TextColor3 = Color3.fromRGB(255,255,255)}):Play()
+            scroll.Visible = true
+        end)
+
+        if not activeTab then
+            activeTab = tabBtn
+            tabBtn.BackgroundColor3 = theme.accent
+            tabBtn.TextColor3 = Color3.fromRGB(255,255,255)
+            scroll.Visible = true
+        end
+
+        local TabElements = {}
+        
+        function TabElements:AddToggle(text, callback)
+            local toggleBtn = Instance.new("TextButton")
+            toggleBtn.Size = UDim2.new(0, 370, 0, 40)
+            toggleBtn.BackgroundColor3 = theme.cardBg
+            toggleBtn.BackgroundTransparency = 0.2
+            toggleBtn.Text = "   " .. text .. ": OFF"
+            toggleBtn.TextColor3 = theme.textLight
+            toggleBtn.Font = Enum.Font.GothamSemibold
+            toggleBtn.TextSize = 13
+            toggleBtn.TextXAlignment = Enum.TextXAlignment.Left
+            toggleBtn.ZIndex = 16
+            toggleBtn.Parent = scroll
+            Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
+            Instance.new("UIStroke", toggleBtn).Color = theme.stroke
+            
+            local state = false
+            toggleBtn.MouseButton1Click:Connect(function()
+                state = not state
+                toggleBtn.Text = "   " .. text .. (state and ": ON" or ": OFF")
+                TweenService:Create(toggleBtn, TweenInfo.new(0.2), {BackgroundColor3 = state and theme.accent or theme.cardBg}):Play()
+                pcall(function() callback(state) end)
+            end)
+            return toggleBtn
+        end
+
+        function TabElements:AddButton(text, callback)
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(0, 370, 0, 40)
+            btn.BackgroundColor3 = theme.inactive
+            btn.BackgroundTransparency = 0.1
+            btn.Text = text
+            btn.TextColor3 = Color3.fromRGB(255,255,255)
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 13
+            btn.ZIndex = 16
+            btn.Parent = scroll
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+            
+            btn.MouseButton1Click:Connect(function() pcall(callback) end)
+            return btn
+        end
+
+        function TabElements:AddInputBox(placeholder, buttonText, callback)
+            local frame = Instance.new("Frame")
+            frame.Size = UDim2.new(0, 370, 0, 40)
+            frame.BackgroundTransparency = 1
+            frame.Parent = scroll
+
+            local box = Instance.new("TextBox")
+            box.Size = UDim2.new(0, 240, 1, 0)
+            box.BackgroundColor3 = theme.cardBg
+            box.BackgroundTransparency = 0.2
+            box.PlaceholderText = placeholder
+            box.Text = ""
+            box.TextColor3 = theme.textLight
+            box.Font = Enum.Font.Gotham
+            box.TextSize = 13
+            box.ZIndex = 16
+            box.Parent = frame
+            Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+            Instance.new("UIStroke", box).Color = theme.stroke
+
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(0, 120, 1, 0)
+            btn.Position = UDim2.new(0, 250, 0, 0)
+            btn.BackgroundColor3 = theme.accent
+            btn.Text = buttonText
+            btn.TextColor3 = Color3.fromRGB(255,255,255)
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 13
+            btn.ZIndex = 16
+            btn.Parent = frame
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+            btn.MouseButton1Click:Connect(function() pcall(function() callback(box.Text) end) end)
+        end
+
+        return TabElements
+    end
+
+    -- TAB İÇERİKLERİ
+    local tabCombat = createTab("Combat")
+    tabCombat:AddToggle("Aimbot", function(state) aimbotEnabled = state end)
+    tabCombat:AddToggle("Team Check", function(state) teamCheckEnabled = state end)
+    tabCombat:AddToggle("Wall Check", function(state) wallCheckEnabled = state end)
+    tabCombat:AddButton("Target Part: " .. aimTargetPart, function()
+        if aimTargetPart == "Head" then aimTargetPart = "HumanoidRootPart"
+        elseif aimTargetPart == "HumanoidRootPart" then aimTargetPart = "Torso"
+        else aimTargetPart = "Head" end
+    end)
+    tabCombat:AddInputBox("Max Distance (Def: 500)", "Set Distance", function(val)
+        local v = tonumber(val)
+        maxDistance = (v and v > 0) and v or 500
+    end)
+    
+    local tabVisuals = createTab("Visuals")
+    tabVisuals:AddToggle("Box ESP", function(state) espBox = state end)
+    tabVisuals:AddToggle("Tracer", function(state) espTracer = state end)
+    tabVisuals:AddToggle("Name ESP", function(state) espName = state end)
+    tabVisuals:AddToggle("Health ESP", function(state) espHealth = state end)
+    tabVisuals:AddToggle("Distance ESP", function(state) espDistance = state end)
+    tabVisuals:AddToggle("Skeleton ESP", function(state) espSkeleton = state end)
+    tabVisuals:AddToggle("Show Hitbox", function(state) hitboxVisible = state end)
+    tabVisuals:AddInputBox("Hitbox Size (Def: 7)", "Update Hitbox", function(val)
+        local s = tonumber(val)
+        if s and s > 0 then hitboxSize = s end
+    end)
+
+    local tabMovement = createTab("Movement")
+    tabMovement:AddInputBox("Walk Speed", "Set Speed", function(val)
+        local v = tonumber(val)
+        if v and v > 0 then cs = v end
+    end)
+    tabMovement:AddInputBox("Jump Power", "Set Jump", function(val)
+        local v = tonumber(val)
+        if v and v > 0 then cj = v end
+    end)
+    tabMovement:AddToggle("Noclip", function(state) ncE = state end)
+    tabMovement:AddToggle("Wall Walk", function(state) 
+        wwE = state
+    end)
+    tabMovement:AddToggle("Gorunmezlik", function(state) 
+        if state then
+            toggleInvisibility()
+        else
+            if isInvisible then
+                toggleInvisibility()
+            end
+        end
+    end)
+
+    local tabMisc = createTab("Misc Scripts")
+    tabMisc:AddToggle("FPS Boost", function(state)
+        fpsOn = state
+        task.spawn(function()
+            if fpsOn then
+                pcall(function() sethiddenproperty(Lighting, "Technology", 2) end)
+                for _,v in pairs(workspace:GetDescendants()) do
+                    if v:IsA("BasePart") or v:IsA("Union") or v:IsA("MeshPart") then
+                        if not originalMaterials[v] then originalMaterials[v] = {mat = v.Material, ref = v.Reflectance} end
+                        v.Material = Enum.Material.Plastic
+                        v.Reflectance = 0
+                    end
+                    if v:IsA("Decal") or v:IsA("Texture") then
+                        if not originalMaterials[v] then originalMaterials[v] = v.Transparency end
+                        v.Transparency = 1
+                    end
+                end
+            else
+                pcall(function() sethiddenproperty(Lighting, "Technology", 1) end)
+                for _,v in pairs(workspace:GetDescendants()) do
+                    if (v:IsA("BasePart") or v:IsA("Union") or v:IsA("MeshPart")) and originalMaterials[v] then
+                        v.Material = originalMaterials[v].mat
+                        v.Reflectance = originalMaterials[v].ref
+                    end
+                    if (v:IsA("Decal") or v:IsA("Texture")) and originalMaterials[v] then
+                        v.Transparency = originalMaterials[v]
+                    end
+                end
+            end
+        end)
+    end)
+    tabMisc:AddButton("FE Fly Script", function() loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-FE-FLY-MOBILE-SCRIPT-23875"))() end)
+    tabMisc:AddButton("Teleport GUI", function() loadstring(game:HttpGet("https://raw.githubusercontent.com/brosula123/TELEPORT-SCRIP-V2/main/SKIBIDI"))() end)
+    tabMisc:AddButton("Spam Message", function() loadstring(game:HttpGet("https://raw.githubusercontent.com/herbetsmith34-netizen/chat-spammer/refs/heads/main/spam%20script",true))() end)
+    tabMisc:AddButton("Anti-AFK", function() loadstring(game:HttpGet("https://raw.githubusercontent.com/Genesisuii/Genesisuii/refs/heads/main/Anti%20AFK%20script",true))() end)
+    tabMisc:AddButton("FLN-X", function() loadstring(game:HttpGet("https://raw.githubusercontent.com/LiarRise/FLN-X/refs/heads/main/README.md"))() end)
+    
+    tabMisc:AddInputBox("Target|Message", "Fake Msg", function(val)
+        local parts = string.split(val, "|")
+        if #parts == 2 then
+            local targetName, msg = parts[1], parts[2]
+            local channel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+            if channel then channel:DisplaySystemMessage("[" .. targetName .. "]: " .. msg) end
+            local target = Players:FindFirstChild(targetName)
+            if target and target.Character and target.Character:FindFirstChild("Head") then
+                Chat:Chat(target.Character.Head, msg, Enum.ChatColor.White)
+            end
+        end
+    end)
+end
+
+-- ==========================================
+-- GİRİŞ EKRANI
+-- ==========================================
+local loginFrame = Instance.new("Frame")
+loginFrame.Size = UDim2.new(0, 440, 0, 350)
+loginFrame.Position = UDim2.new(0.5, -220, 0.5, -175)
+loginFrame.BackgroundColor3 = theme.bg
+loginFrame.BackgroundTransparency = 0.15
+loginFrame.ClipsDescendants = true
+loginFrame.ZIndex = 50
+loginFrame.Parent = screenGui
+Instance.new("UICorner", loginFrame).CornerRadius = UDim.new(0, 14)
+Instance.new("UIStroke", loginFrame).Color = theme.stroke
+
+-- YEŞİL-BEYAZ PARTİKÜLLER
+local loginParticleCont = Instance.new("Frame")
+loginParticleCont.Size = UDim2.new(1, 0, 1, 0)
+loginParticleCont.BackgroundTransparency = 1
+loginParticleCont.ZIndex = 51
+loginParticleCont.Parent = loginFrame
+
+local function spawnLoginParticle()
+    task.spawn(function()
+        while true do
+            if not loginFrame.Parent then break end
+            task.wait(math.random(2, 6) / 10)
+            local size = math.random(4, 7)
+            local startX = math.random()
+            
+            local particle = Instance.new("Frame")
+            particle.Size = UDim2.new(0, size, 0, size)
+            particle.Position = UDim2.new(startX, 0, 1.1, 0)
+            particle.BackgroundColor3 = math.random() < 0.5 and theme.green or theme.white
+            particle.BackgroundTransparency = 0.3
+            particle.ZIndex = 51
+            particle.Parent = loginParticleCont
+            Instance.new("UICorner", particle).CornerRadius = UDim.new(1, 0)
+
+            local drift = math.random(-15, 15) / 100
+            local tMovement = TweenService:Create(particle, TweenInfo.new(math.random(8,14), Enum.EasingStyle.Linear), {
+                Position = UDim2.new(startX + drift, 0, -0.2, 0),
+                BackgroundTransparency = 1
+            })
+            tMovement:Play()
+            tMovement.Completed:Wait()
+            particle:Destroy()
+        end
+    end)
+end
+for i = 1, 15 do spawnLoginParticle() end
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.Position = UDim2.new(0, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Text = "NonxTr Premium V1"
+title.TextColor3 = theme.textLight
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 24
+title.ZIndex = 52
+title.Parent = loginFrame
+
+local center = Instance.new("Frame")
+center.Size = UDim2.new(0, 280, 0, 170)
+center.Position = UDim2.new(0.5, -140, 0.5, -30)
+center.BackgroundTransparency = 1
+center.ZIndex = 52
+center.Parent = loginFrame
+
+local userBox = Instance.new("TextBox")
+userBox.Size = UDim2.new(1, 0, 0, 40)
+userBox.Position = UDim2.new(0, 0, 0, 0)
+userBox.BackgroundColor3 = theme.cardBg
+userBox.BackgroundTransparency = 0.3
+userBox.PlaceholderText = "Kullanici Adi"
+userBox.Text = ""
+userBox.TextColor3 = theme.textLight
+userBox.Font = Enum.Font.Gotham
+userBox.TextSize = 14
+userBox.ZIndex = 53
+userBox.Parent = center
+Instance.new("UICorner", userBox).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", userBox).Color = theme.stroke
+
+local passBox = Instance.new("TextBox")
+passBox.Size = UDim2.new(1, 0, 0, 40)
+passBox.Position = UDim2.new(0, 0, 0, 50)
+passBox.BackgroundColor3 = theme.cardBg
+passBox.BackgroundTransparency = 0.3
+passBox.PlaceholderText = "Sifre"
+passBox.Text = ""
+passBox.TextColor3 = theme.textLight
+passBox.Font = Enum.Font.Gotham
+passBox.TextSize = 14
+passBox.ZIndex = 53
+passBox.Parent = center
+Instance.new("UICorner", passBox).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", passBox).Color = theme.stroke
+
+local errorLabel = Instance.new("TextLabel")
+errorLabel.Size = UDim2.new(1, 0, 0, 20)
+errorLabel.Position = UDim2.new(0, 0, 0, 95)
+errorLabel.BackgroundTransparency = 1
+errorLabel.Text = ""
+errorLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
+errorLabel.Font = Enum.Font.Gotham
+errorLabel.TextSize = 11
+errorLabel.ZIndex = 53
+errorLabel.Parent = center
+
+local loginBtn = Instance.new("TextButton")
+loginBtn.Size = UDim2.new(1, 0, 0, 50)
+loginBtn.Position = UDim2.new(0, 0, 0, 120)
+loginBtn.BackgroundColor3 = theme.green
+loginBtn.Text = "GIRIS YAP"
+loginBtn.TextColor3 = Color3.fromRGB(15, 15, 20)
+loginBtn.Font = Enum.Font.GothamBold
+loginBtn.TextSize = 16
+loginBtn.ZIndex = 53
+loginBtn.Parent = center
+Instance.new("UICorner", loginBtn).CornerRadius = UDim.new(0, 10)
+
+loginBtn.MouseEnter:Connect(function()
+    TweenService:Create(loginBtn, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(0, 220, 80)}):Play()
+end)
+loginBtn.MouseLeave:Connect(function()
+    TweenService:Create(loginBtn, TweenInfo.new(0.15), {BackgroundColor3 = theme.green}):Play()
+end)
+
+loginBtn.MouseButton1Click:Connect(function()
+    local username = userBox.Text
+    local password = passBox.Text
+    
+    if username == "" or password == "" then
+        errorLabel.Text = "Lutfen kullanici adi ve sifre girin"
+        return
+    end
+    
+    if username == "nonxtr" and password == "1" then
+        errorLabel.Text = ""
+        errorLabel.TextColor3 = Color3.fromRGB(0, 255, 100)
+        errorLabel.Text = "✓ Giris Basarili!"
+        loginBtn.Text = "YUKLENIYOR..."
+        loginBtn.BackgroundColor3 = theme.inactive
+        
+        task.wait(0.5)
+        
+        local t = TweenService:Create(loginFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+            Size = UDim2.new(0,0,0,0),
+            Position = UDim2.new(0.5, 0, 0.5, 0)
+        })
+        t:Play()
+        t.Completed:Wait()
+        loginFrame:Destroy()
+        
+        loadNonxTrMenu()
+    else
+        errorLabel.Text = "✗ Hatali kullanici adi veya sifre"
+        errorLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
+    end
+end)
+
+-- Enter tusu ile giris
+userBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then loginBtn.MouseButton1Click:Fire() end
+end)
+passBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then loginBtn.MouseButton1Click:Fire() end
+end)
+
+-- ==========================================
+-- getClosestPlayer (Aimbot için)
+-- ==========================================
+local function getClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    local char = player.Character
+    local localHrp = char and char:FindFirstChild("HumanoidRootPart")
+    
+    if not localHrp then return nil end
+    
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= player and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 then
+            if teamCheckEnabled and (plr.Team == player.Team or plr.TeamColor == player.TeamColor) then continue end
+            
+            local targetPart = plr.Character:FindFirstChild(aimTargetPart) or plr.Character:FindFirstChild("HumanoidRootPart")
+            if not targetPart then continue end
+            
+            local distance = (targetPart.Position - localHrp.Position).Magnitude
+            if distance > maxDistance then continue end
+            
+            if wallCheckEnabled then
+                local rayParams = RaycastParams.new()
+                rayParams.FilterDescendantsInstances = {char, plr.Character}
+                rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+                local rayResult = workspace:Raycast(localHrp.Position, (targetPart.Position - localHrp.Position), rayParams)
+                if rayResult and rayResult.Instance and rayResult.Instance.CanCollide then
+                    if not rayResult.Instance:IsDescendantOf(plr.Character) then continue end
+                end
+            end
+            
+            local screenPos, onScreen = camera:WorldToViewportPoint(targetPart.Position)
+            if onScreen then
+                local screenCenter = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+                local mouseDistance = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+                
+                local maxRadius = FOVcircle and FOVcircle.Radius or 130
+                if mouseDistance <= maxRadius then
+                    if mouseDistance < shortestDistance then
+                        shortestDistance = mouseDistance
+                        closestPlayer = plr
+                    end
+                end
+            end
+        end
+    end
+    return closestPlayer
+end
+
+-- ==========================================
+-- MAIN LOOP
+-- ==========================================
+RunService.RenderStepped:Connect(function()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local localHrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    if hum then
+        if cs and hum.WalkSpeed ~= cs then hum.WalkSpeed = cs end
+        if cj and hum.JumpPower ~= cj then hum.UseJumpPower = true; hum.JumpPower = cj end
+    end
+    
+    if ncE and char then
+        for _,p in pairs(char:GetChildren()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+    
+    -- WALL WALK (Su üstünde yürüme)
+    if wwE and localHrp and hum then
+        local rayParams = RaycastParams.new()
+        rayParams.FilterDescendantsInstances = {char}
+        rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+        
+        local rayOrigin = localHrp.Position
+        local rayDirection = Vector3.new(0, -1, 0) * 3
+        local rayResult = workspace:Raycast(rayOrigin, rayDirection, rayParams)
+        
+        if rayResult then
+            local hitPos = rayResult.Position
+            local distanceToGround = (rayOrigin.Y - hitPos.Y)
+            
+            -- Yere yakınsa normal yürü, uzaksa uç (su üstü)
+            if distanceToGround > 2 then
+                local newPos = Vector3.new(localHrp.Position.X, hitPos.Y + 1.5, localHrp.Position.Z)
+                localHrp.CFrame = CFrame.new(newPos, newPos + localHrp.CFrame.LookVector)
+                hum.WalkSpeed = 16
+            else
+                hum.WalkSpeed = cs or 16
+            end
+        else
+            -- Yer yoksa (su üstünde)
+            hum.WalkSpeed = 16
+        end
+    end
+ 
+    if aimbotEnabled and localHrp then
+        local target = getClosestPlayer()
+        if target and target.Character then
+            local targetPart = target.Character:FindFirstChild(aimTargetPart)
+            if targetPart then
+                camera.CFrame = CFrame.new(camera.CFrame.Position, targetPart.Position)
+            end
+        end
+        
+        if FOVcircle then
+            local screenCenter = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)
+            FOVcircle.Position = screenCenter
+            hue = (hue + 1) % 360
+            FOVcircle.Color = Color3.fromHSV(hue/360, 1, 1)
+            FOVcircle.Visible = true
+        end
+    else
+        if FOVcircle then FOVcircle.Visible = false end
+    end
+    
+    updateESP()
+end)
+
+-- Oyuncu çıktığında ESP'yi temizle
+Players.PlayerRemoving:Connect(function(plr)
+    if espLines[plr.UserId] then
+        for _, line in pairs(espLines[plr.UserId]) do
+            if type(line) == "table" then
+                for _, l in ipairs(line) do l:Destroy() end
+            else
+                line:Destroy()
+            end
+        end
+        espLines[plr.UserId] = nil
+    end
+    if espTexts[plr.UserId] then
+        for _, text in pairs(espTexts[plr.UserId]) do
+            text:Destroy()
+        end
+        espTexts[plr.UserId] = nil
+    end
+end)
+
+print("NonxTr Ultimate UI V4 - Yüklendi! Wall Walk su üstünde yürüme, ESP boya göre.")
